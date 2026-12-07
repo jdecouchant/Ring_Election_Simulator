@@ -1,4 +1,9 @@
-"""Chang-Roberts (LCR) ring election algorithm."""
+"""Chang-Roberts (LCR, 1979) ring election algorithm.
+
+  E. Chang & R. Roberts, "An improved algorithm for decentralized
+  extrema-finding in circular configurations of processes",
+  Communications of the ACM 22(5), 1979, pp. 281-283.
+"""
 
 from models import Message
 from constants import C_FLASH_FWD, C_FLASH_DISC, C_NODE_LEADER, C_NODE_INFORMED, PAUSE_DUR

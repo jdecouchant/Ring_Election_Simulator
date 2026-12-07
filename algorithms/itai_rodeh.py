@@ -1,4 +1,8 @@
-"""Itai-Rodeh (1990) randomised leader election on anonymous unidirectional rings.
+"""Itai-Rodeh (1981) randomised leader election on anonymous unidirectional rings.
+
+  A. Itai & M. Rodeh, "Symmetry breaking in distributed networks",
+  Proc. 22nd FOCS (SFCS), 1981, pp. 150-158.
+  Journal version: Information and Computation 88(1), 1990, pp. 60-87.
 
 Each node picks a random ID and sends it clockwise with a hop counter and a
 duplicate flag.
@@ -15,8 +19,6 @@ On receiving (vote v, round r, hops h, dup):
                                      → collision confirmed: round++, new id, resend
   active, r==round AND v==id AND h==n AND dup==False
                                      → LEADER
-
-Reference: ItaiRodeh.cc (OMNeT++ implementation).
 """
 
 import random

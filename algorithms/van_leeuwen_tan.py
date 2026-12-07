@@ -1,6 +1,13 @@
 """van Leeuwen-Tan (1987) bidirectional ring election — Algorithm E with the
 §4 modification for fully asynchronous (full-duplex) links.
 
+  J. van Leeuwen & R. B. Tan, "An improved upperbound for distributed
+  election in bidirectional rings of processors",
+  Distributed Computing 2, 1987, pp. 149-160.
+  Earlier version: Tech. Rep. RUU-CS-85-23, University of Utrecht, 1985.
+  The same 1.44 N log N bound was obtained independently by S. Moran,
+  M. Shalom & S. Zaks, Tech. Rep. 389, Technion, 1985.
+
 Uses at most 1.44 * N log N + O(N) messages in the worst case.
 
 Each processor maintains:

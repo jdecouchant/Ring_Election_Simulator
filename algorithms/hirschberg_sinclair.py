@@ -1,5 +1,9 @@
 """Hirschberg-Sinclair (HS) bidirectional ring election algorithm.
 
+  D. S. Hirschberg & J. B. Sinclair, "Decentralized extrema-finding in
+  circular configurations of processors",
+  Communications of the ACM 23(11), 1980, pp. 627-628.
+
 Two message-saving refinements over the 1980 paper, neither of which changes
 the winner or the O(n log n) bound:
   - a node that relays a larger probe becomes passive and stops starting new

@@ -1,5 +1,9 @@
 """Higham-Przytycka ring election algorithm (1996).
 
+  L. Higham & T. Przytycka, "A simple, efficient algorithm for maximum
+  finding on rings", Information Processing Letters, 1996.
+  Earlier version in Proc. WDAG 1993, LNCS.
+
 Unidirectional (CW) ring. All nodes are initiators.
 
 Each node tracks (fwd_id, fwd_rnd) — the label and round of the last

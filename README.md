@@ -80,7 +80,7 @@ Using the same seed gives the same run again.
 3. Press `N` to make link delays random: asynchronous runs can behave very
    differently from synchronous ones.
 4. Read the module in `algorithms/`: each file starts with a description of
-   the algorithm, and most also cite the original paper.
+   the algorithm and a reference to the paper it comes from.
 5. Use `benchmark.py` to measure how the message count grows with ring size.
 
 ## Benchmark

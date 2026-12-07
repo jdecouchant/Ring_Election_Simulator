@@ -1,5 +1,10 @@
 """Bidirectional Chang-Roberts ring election.
 
+Based on:
+  E. Chang & R. Roberts, "An improved algorithm for decentralized
+  extrema-finding in circular configurations of processes",
+  Communications of the ACM 22(5), 1979, pp. 281-283.
+
 Not Franklin's algorithm: Franklin (1982) works in synchronised rounds in
 which every active node compares itself with its two nearest active
 neighbours.  Here there are no rounds — this is Chang-Roberts run in both

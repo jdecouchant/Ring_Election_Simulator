@@ -1,4 +1,8 @@
-"""Franklin bidirectional ring election algorithm.
+"""Franklin (1982) bidirectional ring election algorithm.
+
+  W. R. Franklin, "On an improved algorithm for decentralized extrema
+  finding in circular configurations of processors",
+  Communications of the ACM 25(5), 1982, pp. 336-337.
 
 Each active node sends its ID in both directions every round.
 Passive nodes relay unconditionally; a probe stops at the first active node

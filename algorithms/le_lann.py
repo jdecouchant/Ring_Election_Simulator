@@ -1,4 +1,8 @@
-"""Le Lann ring election algorithm."""
+"""Le Lann (1977) ring election algorithm.
+
+  G. Le Lann, "Distributed systems - towards a formal approach",
+  Proc. 7th IFIP Congress, Toronto, 1977, pp. 155-160.
+"""
 
 from models import Message
 from constants import C_FLASH_FWD, C_NODE_LEADER, C_NODE_INFORMED, PAUSE_DUR

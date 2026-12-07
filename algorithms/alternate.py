@@ -1,5 +1,11 @@
 """Alternate election algorithm (bidirectional ring).
 
+A variant of Chang-Roberts in which candidates alternate the direction of
+their messages from one stage to the next.  Based on:
+  E. Chang & R. Roberts, "An improved algorithm for decentralized
+  extrema-finding in circular configurations of processes",
+  Communications of the ACM 22(5), 1979, pp. 281-283.
+
 Each active node starts by sending VOTE(id) clockwise (round 0).
 
 On receiving VOTE(v) at an active node:

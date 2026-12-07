@@ -1,5 +1,9 @@
 """Rotem-Korach-Santoro (1981) randomized bidirectional ring election.
 
+  E. Korach, D. Rotem & N. Santoro, "A probabilistic algorithm for
+  decentralized extrema-finding in a circular configuration of processors",
+  Technical Report CS-81-19, University of Waterloo, 1981.
+
 Each initiator sends PROBE(id) in a randomly chosen direction (CW or CCW).
 
 On receiving PROBE(v):
