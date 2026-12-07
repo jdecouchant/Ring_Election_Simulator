@@ -1,0 +1,6 @@
+pygame>=2.5
+# benchmark.py
+matplotlib>=3.7
+numpy>=1.24
+# tests
+pytest>=7

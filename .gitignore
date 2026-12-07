@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Packaging / standalone builds (PyInstaller, Nuitka)
+build/
+dist/
+*.spec
+*.bin
+*.build/
+*.dist/
+*.onefile-build/
+
+# Local tooling
+.claude/
+.vscode/
+.idea/
+.ruff_cache/
+
+# Not part of the published project: written notes, papers,
+# the old OMNeT++ sources, and generated benchmark results
+*.md
+!README.md
+*.tex
+papers/
+algorithms/omnet/
+benchmark_results/
