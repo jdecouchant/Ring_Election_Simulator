@@ -5,6 +5,8 @@ ring networks. Every algorithm runs as a message-passing simulation: messages
 travel along the links, nodes flash on arrival, and the matching pseudocode
 line is highlighted as each node acts.
 
+![Hirschberg-Sinclair election running on a ring of 10 nodes](docs/screenshot.png)
+
 It was written as teaching material for distributed algorithms courses:
 students can watch an algorithm step by step, try the best-case and
 worst-case ID arrangements, and compare message complexities measured on
