@@ -15,8 +15,12 @@ Decision at an active node that has both buffers filled for the current phase:
   - own == both           → only active node left → LEADER
   - otherwise             → become passive
 
-The leader then sends an inform message clockwise so every node learns the
-result.
+No separate announcement is needed.  In the final round the winner is the
+only active node, so its probes travel all the way round in both directions
+and every other node sees the same ID arrive from both sides.  An ID can
+reach a node from both sides only when no other node is still active, so
+each node learns the leader as the final probes pass.  The leader's own
+probes then return to it and it declares itself.
 """
 
 from models import Message
@@ -35,8 +39,6 @@ PSEUDO_LINES = [
     ('fr_advance', 2, "  elif id > both: new round"),
     ('fr_passive', 2, "  else: become passive"),
     ('fr_cross',   3, "    if same id both dirs: informed"),
-    (None,         0, ""),
-    ('fr_inform',  0, "on inform: informed; relay"),
 ]
 
 
@@ -55,6 +57,20 @@ def _send(sim, value, from_node, direction, phase, msg_type='probe'):
 
 
 
+def _note_passive(sim, node, value, direction):
+    """Record a probe passing a passive node.  Seeing the same ID from both
+    directions means that ID's owner is the only active node left: it is
+    the leader, so the node is informed.  Returns True on that crossing."""
+    if direction == 'cw':
+        node.max_seen_cw  = max(node.max_seen_cw,  value)
+    else:
+        node.max_seen_ccw = max(node.max_seen_ccw, value)
+    if node.max_seen_cw == node.max_seen_ccw == value and not node.informed:
+        node.informed = True
+        return True
+    return False
+
+
 def _process_held(sim, node):
     """After a state transition, inject or relay any buffered future-phase probes."""
     for direction in ('cw', 'ccw'):
@@ -67,6 +83,9 @@ def _process_held(sim, node):
         if not node.fr_active:
             # Node just went passive: relay the probe onward
             setattr(node, held_attr, None)
+            if _note_passive(sim, node, value, direction):
+                node.trigger_flash(C_NODE_INFORMED, PAUSE_DUR)
+                sim.highlight = {'line': 'fr_cross', 'node': node, 'timer': PAUSE_DUR}
             _send(sim, value, node, direction, phase)
 
         elif phase == node.fr_phase:
@@ -100,7 +119,6 @@ def _do_decide(sim, node, msg):
         sim.phase      = 'done'
         node.trigger_flash(C_NODE_LEADER, 1.5)
         sim.highlight = {'line': 'fr_leader', 'node': node, 'timer': PAUSE_DUR}
-        _send(sim, node.uid, node, 'cw', node.fr_phase, 'inform')
         if msg is not None:
             msg.state = 'leader'
             msg.timer = 1.5
@@ -113,6 +131,8 @@ def _do_decide(sim, node, msg):
         node.fr_active = False
         node.dominated = True
         node.max_seen  = max(node.max_seen, v_cw, v_ccw)
+        node.max_seen_cw  = max(node.max_seen_cw,  v_cw)
+        node.max_seen_ccw = max(node.max_seen_ccw, v_ccw)
         sim.stats['discards'] += 1
         # Crossing: same probe arrived from both sides → that node is the winner
         if v_cw == v_ccw and not node.informed:
@@ -156,29 +176,12 @@ def init_messages(sim):
 def on_arrive(sim, msg):
     node = msg.dst
 
-    if msg.msg_type == 'inform':
-        # Stop only at the leader: nodes may already be 'informed' by a crossing
-        if node.state == 'leader' or node.fr_halted:
-            msg.deferred = 'discard'
-            return
-        node.informed  = True
-        node.fr_halted = True
-        node.trigger_flash(C_NODE_INFORMED, PAUSE_DUR)
-        sim.highlight = {'line': 'fr_inform', 'node': node, 'timer': PAUSE_DUR}
-        msg.deferred = 'fr_inform_relay'
-        return
-
     if node.fr_halted or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
     if not node.fr_active:
-        if msg.direction == 'cw':
-            node.max_seen_cw  = max(node.max_seen_cw,  msg.value)
-        else:
-            node.max_seen_ccw = max(node.max_seen_ccw, msg.value)
-        if node.max_seen_cw == node.max_seen_ccw == msg.value and not node.informed:
-            node.informed = True
+        if _note_passive(sim, node, msg.value, msg.direction):
             node.trigger_flash(C_NODE_INFORMED, PAUSE_DUR)
             sim.highlight = {'line': 'fr_cross', 'node': node, 'timer': PAUSE_DUR}
         else:
@@ -226,11 +229,6 @@ def on_arrive(sim, msg):
 
 
 def handle_deferred(sim, msg):
-    if msg.deferred == 'fr_inform_relay':
-        _send(sim, msg.value, msg.dst, 'cw', msg.phase, 'inform')
-        sim.stats['forwards'] += 1
-        return
-
     if msg.dst.fr_halted or msg.dst.state == 'leader':
         return
 

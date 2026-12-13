@@ -38,12 +38,13 @@ Phase 1 – Election
 
   Passive – relay every E and A message unchanged.
 
-Phase 2 – Extrema-finding + termination (combined, no separate T phase)
-  Elected node sends Q(id) in BOTH directions simultaneously.
-  Each passive node relays max(id, value) in the same direction.
-  A passive node that has received Q from BOTH directions has the ring maximum
-  from each half and terminates immediately — no T broadcast is needed.
-  When both Qs return to the elected node it declares itself leader.
+Phase 2 – Announcement
+  Every vote goes to the largest of the three IDs a candidate sees, so the
+  elected node always holds the maximum ID and no extrema-finding is needed.
+  The elected node sends inform(id) in ONE direction (n messages); each
+  node becomes informed and relays it out of its other link.  No sense of
+  orientation is required for that.  When the inform returns, the elected
+  node declares itself leader.
 
 Convention: CW messages travel clockwise (toward successor).
   "left" of a node = CCW side (predecessor); "right" = CW side (successor).
@@ -62,7 +63,7 @@ PSEUDO_LINES = [
     ('init',         1, "  send E(id) → ←; e-cand"),
     (None,           0, ""),
     (None,           0, "on E(v) [e-cand]:"),
-    ('krs_elected',  1, "  both==id → elected; Q → ←"),
+    ('krs_elected',  1, "  both==id → elected; inform →"),
     ('krs_vote',     1, "  else: y=max; A(1)→winner; a-cand"),
     (None,           0, ""),
     (None,           0, "on E(v) [a-cand]:"),
@@ -72,12 +73,11 @@ PSEUDO_LINES = [
     ('krs_advance',  1, "  both==1: E(id) both; e-cand"),
     ('krs_passive',  1, "  any==0: passive"),
     (None,           0, ""),
-    (None,           0, "on Q(v) [passive]:"),
-    ('krs_q',        1, "  relay max(id,v) →"),
-    ('krs_q_done',   1, "  if both dirs: terminate"),
+    (None,           0, "on inform(v) [passive]:"),
+    ('krs_inform',   1, "  informed; relay →"),
     (None,           0, ""),
-    (None,           0, "on Q(v) [elected]:"),
-    ('krs_q_return', 1, "  if both dirs: leader"),
+    (None,           0, "on inform(v) [elected]:"),
+    ('krs_q_return', 1, "  -> LEADER"),
 ]
 
 
@@ -126,8 +126,6 @@ def init_messages(sim):
         node.krs_pending_A = []        # A messages received while e-cand, not yet consumed
         node.krs_pending_E = []        # E messages received while e-cand for already-filled direction
         node.krs_next_E    = []        # next-stage E messages received while a-cand
-        node.krs_Q_cw      = None      # value carried by Q received from CW direction
-        node.krs_Q_ccw     = None      # value carried by Q received from CCW direction
         _send(sim, node.uid, node, 'cw',  'e')
         _send(sim, node.uid, node, 'ccw', 'e')
 
@@ -138,9 +136,9 @@ def on_arrive(sim, msg):
     node = msg.dst
     t    = msg.msg_type
 
-    # Q messages bypass the phase-done guard (they travel after election)
-    if t == 'q':
-        _on_q(sim, msg, node)
+    # Inform messages bypass the informed/elected guard (they travel after election)
+    if t == 'inform':
+        _on_inform(sim, msg, node)
         return
 
     if node.informed or node.krs_status == 'elected' or node.state == 'leader':
@@ -269,37 +267,18 @@ def _on_a(sim, msg, node):
     msg.deferred = 'krs_twoA'
 
 
-def _on_q(sim, msg, node):
+def _on_inform(sim, msg, node):
     if node.krs_status == 'elected':
-        # Q has circled the ring and returned to the elected node.
-        # Record the value from this direction; once both directions have
-        # returned, the node has the global maximum and declares leadership.
-        if msg.direction == 'cw':
-            node.krs_Q_cw = msg.value
-        else:
-            node.krs_Q_ccw = msg.value
-        if node.krs_Q_cw is not None and node.krs_Q_ccw is not None:
-            node.trigger_flash(C_NODE_LEADER, PAUSE_DUR)
-            sim.highlight = {'line': 'krs_q_return', 'node': node, 'timer': PAUSE_DUR}
-            msg.deferred = 'krs_q_return'
-        else:
-            msg.deferred = 'discard'   # waiting for the other Q direction
+        # The inform has gone round the ring: every node knows the leader.
+        node.trigger_flash(C_NODE_LEADER, PAUSE_DUR)
+        sim.highlight = {'line': 'krs_q_return', 'node': node, 'timer': PAUSE_DUR}
+        msg.deferred = 'krs_q_return'
         return
 
-    # Passive node: record Q from this direction, then relay it.
-    # When both directions have been seen, terminate (no T message needed).
-    if msg.direction == 'cw':
-        node.krs_Q_cw = msg.value
-    else:
-        node.krs_Q_ccw = msg.value
-    node.trigger_flash(C_FLASH_FWD, PAUSE_DUR)
-    if node.krs_Q_cw is not None and node.krs_Q_ccw is not None:
-        # Both halves of the ring have been traversed; relay then terminate.
-        sim.highlight = {'line': 'krs_q_done', 'node': node, 'timer': PAUSE_DUR}
-        msg.deferred = 'krs_relay_q_and_done'
-    else:
-        sim.highlight = {'line': 'krs_q', 'node': node, 'timer': PAUSE_DUR}
-        msg.deferred = 'krs_relay_q'
+    node.informed = True
+    node.trigger_flash(C_NODE_INFORMED, PAUSE_DUR)
+    sim.highlight = {'line': 'krs_inform', 'node': node, 'timer': PAUSE_DUR}
+    msg.deferred = 'krs_relay_inform'
 
 
 # ── deferred ──────────────────────────────────────────────────────────────────
@@ -320,22 +299,11 @@ def handle_deferred(sim, msg):
         sim.highlight = {'line': 'krs_passive', 'node': node, 'timer': PAUSE_DUR}
         _exec_twoA(sim, msg, node)
 
-    elif d == 'krs_relay_q':
-        # Relay Q in same direction, updating carried value to ring max so far
-        new_val = max(node.uid, msg.value)
-        _send(sim, new_val, node, msg.direction, 'q')
-        sim.stats['forwards'] += 1
-
-    elif d == 'krs_relay_q_and_done':
-        # Relay Q then terminate: both halves have been traversed, no T needed.
-        new_val = max(node.uid, msg.value)
-        _send(sim, new_val, node, msg.direction, 'q')
-        sim.stats['forwards'] += 1
-        node.informed = True
-        node.trigger_flash(C_NODE_INFORMED, PAUSE_DUR)
+    elif d == 'krs_relay_inform':
+        _relay(sim, msg, node)
 
     elif d == 'krs_q_return':
-        # Both Q directions have returned; the elected node is now the leader.
+        # The inform has returned; the elected node is now the leader.
         node.state = 'leader'
         sim.leader = node
         sim.phase  = 'done'
@@ -361,13 +329,10 @@ def _exec_twoE(sim, msg, node):
         node.krs_status    = 'elected'
         node.krs_pending_A = []   # discard stale buffered votes
         node.krs_pending_E = []   # discard stale buffered E messages
-        node.krs_Q_cw      = None # will be set when Q sent CW returns
-        node.krs_Q_ccw     = None # will be set when Q sent CCW returns
         sim.highlight = {'line': 'krs_elected', 'node': node, 'timer': PAUSE_DUR}
-        # Phase 2: send Q in both directions simultaneously.
-        # Passive nodes terminate when Q arrives from both sides (no T needed).
-        _send(sim, uid, node, 'cw',  'q')
-        _send(sim, uid, node, 'ccw', 'q')
+        # Phase 2: the elected node holds the maximum ID, so a single
+        # inform sent one way round the ring (n messages) suffices.
+        _send(sim, uid, node, 'cw', 'inform')
     else:
         # §4 optimisation: only send A(1) to the winning side. The losing
         # side receives no A(0); it learns of its defeat implicitly when the

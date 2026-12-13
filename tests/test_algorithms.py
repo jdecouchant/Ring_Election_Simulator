@@ -266,6 +266,28 @@ class TestFranklin:
         run(sim, franklin)
         assert sim.phase == 'done'
 
+    @pytest.mark.parametrize("uids", SMALL_RINGS + [[8, 4, 6, 2, 7, 3, 5, 1]])
+    def test_no_inform_wave(self, uids):
+        """The winner's last-round probes pass every node from both sides, so
+        all nodes are informed by the time the leader declares itself and no
+        inform message is ever sent."""
+        sim = MockSim(uids)
+        franklin.init_messages(sim)
+        snapshot = None
+        while True:
+            traveling = [m for m in sim.messages if m.state == 'traveling']
+            if not traveling:
+                break
+            msg = traveling[0]
+            assert msg.msg_type != 'inform'
+            msg.state = 'arriving'
+            franklin.on_arrive(sim, msg)
+            _execute_deferred(sim, franklin, msg)
+            if sim.leader is not None and snapshot is None:
+                snapshot = [n.informed or n.state == 'leader' for n in sim.nodes]
+        assert_correct_leader(sim, uids)
+        assert all(snapshot)
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Alternate (bidirectional alternating direction)
@@ -495,6 +517,28 @@ class TestKorachRotemSantoro:
         sim = MockSim([4, 2, 5, 1, 3])
         run(sim, krs)
         assert sim.phase == 'done'
+
+    @pytest.mark.parametrize("uids", SMALL_RINGS + [[8, 3, 11, 1, 7, 4, 10, 2, 9, 5, 12, 6]])
+    def test_one_way_announcement(self, uids):
+        """The elected node holds the maximum, so it announces with a single
+        inform going one way round the ring: exactly n inform messages."""
+        sim = MockSim(uids)
+        krs.init_messages(sim)
+        informs = 0
+        while True:
+            traveling = [m for m in sim.messages if m.state == 'traveling']
+            if not traveling:
+                break
+            msg = traveling[0]
+            if msg.msg_type == 'inform':
+                informs += 1
+                assert msg.direction == 'cw'
+            msg.state = 'arriving'
+            krs.on_arrive(sim, msg)
+            _execute_deferred(sim, krs, msg)
+        assert_correct_leader(sim, uids)
+        assert informs == len(uids)
+        assert all(n.informed or n.state == 'leader' for n in sim.nodes)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
