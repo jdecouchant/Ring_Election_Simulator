@@ -162,7 +162,7 @@ def on_arrive(sim, msg):
             msg.deferred = 'vlt_inform_relay'
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
@@ -313,7 +313,20 @@ def handle_deferred(sim, msg):
         sim.stats['forwards'] += 1
         return
 
-    if sim.phase == 'done':
+    if msg.deferred == 'vlt_inaugurate':
+        # The leader is the owner of the inaugurated ID; if that is not this
+        # node, the inform wave crowns it on the way round.
+        leader_id = msg.vlt_send[0]
+        if node.uid == leader_id and sim.leader is None:
+            _crown(sim, node, msg)
+        else:
+            msg.state = 'discarded'
+            msg.timer = msg._discard_dur = PAUSE_DUR * 1.2
+            msg.opacity = 255
+        _send(sim, leader_id, node, 'cw', 0, 'inform')
+        return
+
+    if node.informed or node.state == 'leader':
         return
 
     if msg.deferred == 'vlt_relay':
@@ -323,20 +336,9 @@ def handle_deferred(sim, msg):
 
     elif msg.deferred == 'vlt_go_active':
         value, direction, phase = msg.vlt_send
+        sim.highlight = {'line': 'vlt_active', 'node': node, 'timer': PAUSE_DUR}
         _send(sim, value, node, direction, phase, q=1)
         sim.stats['forwards'] += 1
-
-    elif msg.deferred == 'vlt_inaugurate':
-        # The leader is the owner of the inaugurated ID; if that is not this
-        # node, the inform wave crowns it on the way round.
-        leader_id = msg.vlt_send[0]
-        if node.uid == leader_id and sim.leader is None:
-            _crown(sim, node, msg)
-        else:
-            msg.state = 'discarded'
-            msg.timer = msg._discard_dur = PAUSE_DUR * 1.2 / getattr(sim, 'speed', 1.0)
-            msg.opacity = 255
-        _send(sim, leader_id, node, 'cw', 0, 'inform')
 
     if msg.msg_type == 'init' and node.vlt_init_done and node.vlt_early:
         _replay_early(sim, node)

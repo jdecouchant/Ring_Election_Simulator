@@ -76,7 +76,7 @@ def on_arrive(sim, msg):
         msg.deferred = 'rks_inform_relay'
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
@@ -102,13 +102,17 @@ def on_arrive(sim, msg):
 
 def handle_deferred(sim, msg):
     node = msg.dst
+    if msg.deferred == 'rks_inform_relay':
+        _send_cw(sim, msg.value, node, 'inform')
+        sim.stats['forwards'] += 1
+        return
+
+    if node.informed or node.state == 'leader':
+        return
+
     if msg.deferred == 'rks_relay':
         if msg.direction == 'cw':
             _send_cw(sim, msg.value, node)
         else:
             _send_ccw(sim, msg.value, node)
-        sim.stats['forwards'] += 1
-
-    elif msg.deferred == 'rks_inform_relay':
-        _send_cw(sim, msg.value, node, 'inform')
         sim.stats['forwards'] += 1

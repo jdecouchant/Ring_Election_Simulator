@@ -10,8 +10,9 @@ Stage 1* (initialization, 2n messages total):
   Deviation from the paper: Stage 1* sets MAX_i := max(left, id, right).
   Taken literally, a peak's probe would then equal MAX at its smaller
   neighbour and trigger the "v = MAX → won" rule there, so MAX_i starts at
-  the node's own id instead.  Which probes survive is unchanged: a probe is
-  only ever stopped by a larger id.
+  the node's own id instead.  This preserves correctness (the global maximum
+  always wins), though a defeated probe may travel one extra hop before
+  hitting the larger neighbour itself.
 
 Stage 2* (election):
   All nodes (peaks and non-peaks alike) apply the same MAX rule to arriving
@@ -24,9 +25,9 @@ Stage 2* (election):
 Stage 3 (inauguration):
   Leader sends (!) clockwise around the ring; each node relays once then stops.
 
-Reference: Bodlaender, H. L., & van Leeuwen, J. (1985). New upperbounds for
-decentralized extrema-finding in a ring of processors. Communications of
-the ACM 28(7), 778-781.  Algorithm D.
+Reference: H. L. Bodlaender & J. van Leeuwen, "New upperbounds for
+decentralized extrema-finding in a ring of processors", Proc. FCT 1985,
+LNCS 199, pp. 119-129.  Algorithm-D.
 """
 
 from models import Message
@@ -87,15 +88,15 @@ def on_arrive(sim, msg):
         msg.deferred  = 'ld_relay_inform'
         return
 
+    if node.informed or node.state == 'leader':
+        msg.deferred = 'discard'
+        return
+
     if msg.msg_type == 'discover':
         _handle_discover(sim, msg, node)
         return
 
     # Probe message (Stage 2*)
-    if sim.phase == 'done':
-        msg.deferred = 'discard'
-        return
-
     _handle_probe(sim, msg, node)
 
 
@@ -159,11 +160,11 @@ def handle_deferred(sim, msg):
         msg.timer = 1.5
         return
 
-    if msg.deferred == 'ld_decide_peak':
-        _exec_decide_peak(sim, node)
+    if node.informed or node.state == 'leader':
         return
 
-    if sim.phase == 'done':
+    if msg.deferred == 'ld_decide_peak':
+        _exec_decide_peak(sim, node)
         return
 
     if msg.deferred == 'ld_relay':

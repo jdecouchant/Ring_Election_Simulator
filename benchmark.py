@@ -51,13 +51,18 @@ except ImportError:
     sys.exit("matplotlib and numpy are required.  Install with: pip install matplotlib numpy")
 
 from algorithms import MODULES
+from constants import TRAVEL_SPEED, UNIDIRECTIONAL_ALGOS, BIDIRECTIONAL_ALGOS
 from simulation import Simulation
 
 # ── Defaults ─────────────────────────────────────────────────────────────────
 DEFAULT_SIZES   = [5, 10, 20, 40, 80, 120, 200, 400, 700, 1000]
 DEFAULT_REPS    = 20
-SIM_SPEED       = 1e6    # internal sim speed multiplier (fast-forward)
-UPDATE_DT       = 0.05   # seconds per update() call (wall-clock irrelevant at high speed)
+# Choose dt so the fastest async link (2.0 * TRAVEL_SPEED) advances 0.25 edges
+# per tick (slowest 0.4 * TRAVEL_SPEED advances 0.05 edges/tick), preserving
+# asynchronous relative delays while running fast headlessly.
+ASYNC_DT        = 0.25 / (2.0 * TRAVEL_SPEED)
+SYNC_SPEED      = 1e6    # fast-forward lockstep when --sync is requested
+SYNC_DT         = 0.05
 MAX_STEPS       = 5_000_000  # safety limit per run
 
 ALL_ALGORITHMS  = list(MODULES.keys())
@@ -81,26 +86,26 @@ ALGO_LABELS = {
 }
 
 # Message complexity shown in plot legends: (worst case, average case or None).
-# Worst cases from worst_case_complexity.tex (summary table); averages over
-# random ID permutations from the papers (H_N = N-th harmonic number ≈ 0.69 log₂N):
+# Literature upper bounds; averages over random ID permutations:
 #   LCR: Chang-Roberts 1979; Peterson: "about N log N" (Peterson 1982);
-#   RKS, BVL-P, BVL-D: Bodlaender-van Leeuwen 1985 (Thm 2.1, 3.3, 3.6).
+#   RKS / BVL-P / BVL-D: Bodlaender-van Leeuwen 1985 (Thm 2.1, 3.3, 3.6);
+#   Alternate / HP: 1.44 N log₂N + O(N) (Fibonacci worst case).
 COMPLEXITY = {
-    "lcr":                      ("N(N+1)/2",            "N·H_N ≈ 0.69 N log₂N"),
-    "le_lann":                  ("N²",                  "N²"),
-    "hs":                       ("3N log₂N + 2N",       None),
-    "franklin":                 ("2N(log₂N + 1)",       None),
-    "franklin2":                ("(N²+5N−2)/2",         None),
-    "dkr":                      ("1.5 N log₂N + 1",     None),
-    "itai_rodeh":               ("unbounded (prob.)",   "O(N log N) expected"),
-    "peterson":                 ("N(2 log₂N − 1) + 3",  "≈ N log₂N"),
-    "alternate":                ("N(log₂N + 1/2)",      None),
-    "hp":                       ("N(log₂N + 1)",        None),
-    "rks":                      ("N(N+1)/2",            "¾ N·H_N ≈ 0.52 N log₂N"),
+    "lcr":                      ("N(N+1)/2",              "N·H_N ≈ 0.69 N log₂N"),
+    "le_lann":                  ("N²",                    "N²"),
+    "hs":                       ("≤ 3N log₂N + 2N",       None),
+    "franklin":                 ("2N(log₂N + 1)",         None),
+    "franklin2":                ("≤ (N²+5N−2)/2",         None),
+    "dkr":                      ("≤ 1.5 N log₂N + O(N)",  None),
+    "itai_rodeh":               ("unbounded (prob.)",     "O(N log N) expected"),
+    "peterson":                 ("≤ 2N log₂N + N",        "≈ N log₂N"),
+    "alternate":                ("≤ 1.44 N log₂N + O(N)", None),
+    "hp":                       ("≤ 1.44 N log₂N + O(N)", None),
+    "rks":                      ("N(N+1)/2",              "0.707 N·H_N ≈ 0.49 N log₂N"),
     "krs":                      ("≤ 1.89 N log₂N + O(N)", None),
-    "vlt":                      ("≤ 1.44 N log₂N",      None),
-    "bodlaender_van_leeuwen_p": ("N(N+1)/2",            "0.70 N·H_N ≈ 0.49 N log₂N"),
-    "bodlaender_van_leeuwen_d": ("(N²+10N)/4",          "≤ 0.71 N·H_N ≈ 0.49 N log₂N"),
+    "vlt":                      ("≤ 1.44 N log₂N + O(N)", None),
+    "bodlaender_van_leeuwen_p": ("N(N+1)/2",              "0.707 N·H_N ≈ 0.49 N log₂N"),
+    "bodlaender_van_leeuwen_d": ("(N²+10N)/4",            "≤ 0.71 N·H_N ≈ 0.49 N log₂N"),
 }
 
 # Worst-case message counts from COMPLEXITY as functions of N (O(N) terms
@@ -111,11 +116,11 @@ WORST_CASE = {
     "hs":                       lambda N: 3 * N * np.log2(N) + 2 * N,
     "franklin":                 lambda N: 2 * N * (np.log2(N) + 1),
     "franklin2":                lambda N: (N ** 2 + 5 * N - 2) / 2,
-    "dkr":                      lambda N: 1.5 * N * np.log2(N) + 1,
+    "dkr":                      lambda N: 1.5 * N * np.log2(N),
     "itai_rodeh":               lambda N: float("inf"),
-    "peterson":                 lambda N: N * (2 * np.log2(N) - 1) + 3,
-    "alternate":                lambda N: N * (np.log2(N) + 0.5),
-    "hp":                       lambda N: N * (np.log2(N) + 1),
+    "peterson":                 lambda N: 2 * N * np.log2(N) + N,
+    "alternate":                lambda N: 1.44 * N * np.log2(N),
+    "hp":                       lambda N: 1.44 * N * np.log2(N),
     "rks":                      lambda N: N * (N + 1) / 2,
     "krs":                      lambda N: 1.89 * N * np.log2(N),
     "vlt":                      lambda N: 1.44 * N * np.log2(N),
@@ -123,9 +128,8 @@ WORST_CASE = {
     "bodlaender_van_leeuwen_d": lambda N: (N ** 2 + 10 * N) / 4,
 }
 
-UNIDIRECTIONAL = {"lcr", "le_lann", "dkr", "itai_rodeh", "peterson", "hp"}
-BIDIRECTIONAL  = {"hs", "franklin", "franklin2", "alternate", "rks", "krs",
-                  "vlt", "bodlaender_van_leeuwen_p", "bodlaender_van_leeuwen_d"}
+UNIDIRECTIONAL = UNIDIRECTIONAL_ALGOS
+BIDIRECTIONAL  = BIDIRECTIONAL_ALGOS
 
 
 # ── Core runner ───────────────────────────────────────────────────────────────
@@ -217,14 +221,22 @@ class LatencyTracker:
         return msg.depth
 
 
-def run_one(algorithm: str, n: int, seed: int,
+def run_one(algorithm: str, n: int, seed: int, sync: bool = False,
 ) -> tuple[int | None, int | None, int | None, list[int]]:
     """
     Run one simulation to completion.
     Returns (message_count, bits, latency, uids); counts are None on timeout.
     """
-    sim = Simulation(n=n, seed=seed, algorithm=algorithm, scenario="random")
-    sim.speed = SIM_SPEED
+    # Itai-Rodeh draws IDs from [0, n] for O(n log n) expected messages
+    # (the default ir_id_range=1 uses binary IDs and degrades to O(n²)).
+    sim = Simulation(n=n, seed=seed, algorithm=algorithm, scenario="random",
+                     ir_id_range=n, sync=sync)
+    if sync:
+        sim.speed = SYNC_SPEED
+        step_dt   = SYNC_DT
+    else:
+        sim.speed = 1.0
+        step_dt   = ASYNC_DT
     uids = [node.uid for node in sim.nodes]
 
     # Every link traversal ends in exactly one _on_arrive call; messages are
@@ -251,7 +263,7 @@ def run_one(algorithm: str, n: int, seed: int,
     sim.start()
 
     for _ in range(MAX_STEPS):
-        sim.update(UPDATE_DT)
+        sim.update(step_dt)
         if sim.phase == "done" and not sim.messages:
             return sim.stats["created"], wire.total_bits(), latency.latency, uids
 
@@ -319,7 +331,8 @@ def benchmark(
     reps: int,
     base_seed: int,
     runs_path: Path,
-) -> dict[str, dict[int, list[tuple[int, int]]]]:
+    sync: bool = False,
+) -> dict[str, dict[int, list[tuple[int, int, int]]]]:
     """
     Returns results[algo][n] = list of (messages, bits, latency), one per completed rep.
     Loads existing results from runs_path and only runs missing reps.
@@ -353,7 +366,7 @@ def benchmark(
                 timeouts = 0
                 for rep in range(existing, existing + to_run):
                     seed = (base_seed + rep * 997 + n * 7 + zlib.crc32(algo.encode())) & 0xFFFF_FFFF  # str hash() varies per process
-                    count, bits, lat, uids = run_one(algo, n, seed)
+                    count, bits, lat, uids = run_one(algo, n, seed, sync=sync)
                     uid_str = " ".join(map(str, uids))
                     if count is not None:
                         results[algo][n].append((count, bits, lat))
@@ -518,9 +531,9 @@ def _direction(algo: str) -> str:
 
 
 def save_plots(results: dict, sizes: list[int], output_dir: Path) -> None:
-    # Le Lann and Itai-Rodeh are ~n² here and squash every other curve.
-    EXCLUDE      = {"le_lann", "itai_rodeh"}
-    excluded_txt = "excluding Le Lann and Itai-Rodeh (~n² messages)"
+    # Le Lann is n² and squashes every other curve.
+    EXCLUDE      = {"le_lann"}
+    excluded_txt = "excluding Le Lann (n² messages)"
 
     uni     = {k: v for k, v in results.items() if k in UNIDIRECTIONAL}
     bidir   = {k: v for k, v in results.items() if k in BIDIRECTIONAL}
@@ -578,12 +591,17 @@ def main() -> None:
         choices=ALL_ALGORITHMS, metavar="ALGO",
         help="Discard cached results for these algorithms and re-run them from scratch.",
     )
+    parser.add_argument(
+        "--sync", action="store_true",
+        help="Use uniform synchronous link delays (default: asynchronous random link speeds).",
+    )
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
 
     print(f"Benchmarking {len(args.algorithms)} algorithm(s) × "
-          f"{len(args.sizes)} ring size(s) × {args.reps} rep(s) target")
+          f"{len(args.sizes)} ring size(s) × {args.reps} rep(s) target "
+          f"({'sync' if args.sync else 'async'})")
     print(f"Ring sizes : {args.sizes}")
     print(f"Algorithms : {args.algorithms}")
 
@@ -591,7 +609,8 @@ def main() -> None:
     migrate_runs(runs_path)
     if args.rerun:
         drop_runs(runs_path, set(args.rerun))
-    results   = benchmark(args.algorithms, args.sizes, args.reps, args.seed, runs_path)
+    results   = benchmark(args.algorithms, args.sizes, args.reps, args.seed,
+                          runs_path, sync=args.sync)
 
     csv_path = args.output / "results.csv"
     save_csv(results, args.sizes, csv_path)

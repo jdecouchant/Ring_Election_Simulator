@@ -7,8 +7,8 @@
 Each active node sends its ID in both directions every round.
 Passive nodes relay unconditionally; a probe stops at the first active node
 at the same phase.  Future-phase probes arriving at an active node are
-discarded: when that node eventually advances to the future phase it sends
-its own "always-send" probes, so no probe is lost.
+buffered per direction (since adjacent active nodes differ in phase by at
+most 1) and injected or relayed once the node advances or becomes passive.
 
 Decision at an active node that has both buffers filled for the current phase:
   - own > both neighbours → survive, start next round
@@ -93,10 +93,11 @@ def _do_decide(sim, node, msg):
     node.fr_buf_ccw = None
 
     if node.uid == v_cw and node.uid == v_ccw:
-        node.state    = 'leader'
-        node.informed = True
-        sim.leader    = node
-        sim.phase     = 'done'
+        node.state     = 'leader'
+        node.informed  = True
+        node.fr_halted = True
+        sim.leader     = node
+        sim.phase      = 'done'
         node.trigger_flash(C_NODE_LEADER, 1.5)
         sim.highlight = {'line': 'fr_leader', 'node': node, 'timer': PAUSE_DUR}
         _send(sim, node.uid, node, 'cw', node.fr_phase, 'inform')
@@ -147,6 +148,7 @@ def init_messages(sim):
         node.fr_buf_ccw  = None
         node.fr_held_cw  = None
         node.fr_held_ccw = None
+        node.fr_halted   = False
         _send(sim, node.uid, node, 'cw',  0)
         _send(sim, node.uid, node, 'ccw', 0)
 
@@ -156,16 +158,17 @@ def on_arrive(sim, msg):
 
     if msg.msg_type == 'inform':
         # Stop only at the leader: nodes may already be 'informed' by a crossing
-        if node.state == 'leader':
+        if node.state == 'leader' or node.fr_halted:
             msg.deferred = 'discard'
             return
-        node.informed = True
+        node.informed  = True
+        node.fr_halted = True
         node.trigger_flash(C_NODE_INFORMED, PAUSE_DUR)
         sim.highlight = {'line': 'fr_inform', 'node': node, 'timer': PAUSE_DUR}
         msg.deferred = 'fr_inform_relay'
         return
 
-    if sim.phase == 'done':
+    if node.fr_halted or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
@@ -228,7 +231,7 @@ def handle_deferred(sim, msg):
         sim.stats['forwards'] += 1
         return
 
-    if sim.phase == 'done':
+    if msg.dst.fr_halted or msg.dst.state == 'leader':
         return
 
     if msg.deferred == 'fr_relay':

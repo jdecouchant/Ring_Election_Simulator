@@ -66,10 +66,6 @@ def init_messages(sim):
 def on_arrive(sim, msg):
     node = msg.dst
 
-    if sim.phase == 'done':
-        msg.deferred = 'discard'
-        return
-
     if msg.msg_type == 'probe':
         _handle_probe(sim, msg, node)
     else:
@@ -95,6 +91,10 @@ def _handle_probe(sim, msg, node):
 
     if node.fr2_active:
         if vote == node.uid:
+            if node.informed or node.state == 'leader':
+                # Opposite-direction probe returned after already elected
+                msg.deferred = 'discard'
+                return
             # Own probe returned → elected
             node.informed = True
             sim.highlight = {'line': 'fr2_leader', 'node': node, 'timer': PAUSE_DUR}
@@ -129,9 +129,6 @@ def _handle_probe(sim, msg, node):
 
 
 def handle_deferred(sim, msg):
-    if sim.phase == 'done':
-        return
-
     if msg.deferred == 'fr2_relay_probe':
         _send(sim, msg.value, msg.dst, msg.direction, 'probe')
         sim.stats['forwards'] += 1

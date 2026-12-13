@@ -93,7 +93,7 @@ def on_arrive(sim, msg):
         msg.deferred = 'alt_inform_relay'
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
@@ -188,6 +188,17 @@ def _replay_held(sim, node):
 def handle_deferred(sim, msg):
     node = msg.dst
 
+    if msg.deferred == 'alt_inform_relay':
+        if msg.direction == 'cw':
+            _send_cw(sim, msg.value, node, 'inform')
+        else:
+            _send_ccw(sim, msg.value, node, 'inform')
+        sim.stats['forwards'] += 1
+        return
+
+    if node.informed or node.state == 'leader':
+        return
+
     if msg.deferred == 'alt_resend':
         rnd = msg.alt_send_round
         if rnd % 2 == 1:
@@ -205,11 +216,4 @@ def handle_deferred(sim, msg):
             _send_cw(sim, msg.value, node, 'vote', msg.phase)
         else:
             _send_ccw(sim, msg.value, node, 'vote', msg.phase)
-        sim.stats['forwards'] += 1
-
-    elif msg.deferred == 'alt_inform_relay':
-        if msg.direction == 'cw':
-            _send_cw(sim, msg.value, node, 'inform')
-        else:
-            _send_ccw(sim, msg.value, node, 'inform')
         sim.stats['forwards'] += 1

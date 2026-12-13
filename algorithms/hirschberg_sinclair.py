@@ -26,7 +26,7 @@ PSEUDO_LINES = [
     ('hs_leader',  1, "if active, id==own:"),
     ('hs_leader',  2, "-> LEADER"),
     ('hs_reject',  1, "elif active, id < own:"),
-    ('hs_reject',  2, "send echo(-dir)"),
+    ('hs_reject',  2, "discard"),
     ('hs_passive', 1, "elif active, id > own:"),
     ('hs_passive', 2, "become passive"),
     ('hs_relay',   1, "if ttl > 1: relay(ttl-1)"),
@@ -84,20 +84,14 @@ def init_messages(sim):
 def on_arrive(sim, msg):
     node = msg.dst
 
-    if sim.phase == 'done':
-        # Inform messages must keep propagating until they reach the leader;
-        # all other message types are dropped once the election is over.
-        if msg.msg_type != 'inform':
-            msg.deferred = 'discard'
-            return
-
     if msg.msg_type == 'probe':
-        if node.informed:
+        if node.informed or node.state == 'leader':
             msg.deferred = 'discard'
             return
         v = msg.value
         if node.hs_active and v == node.uid:
             # Own probe survived the full ring → LEADER
+            node.informed = True
             msg.deferred = 'leader'
             node.trigger_flash(C_NODE_LEADER, PAUSE_DUR)
             sim.highlight = {'line': 'hs_leader', 'node': node, 'timer': PAUSE_DUR}
@@ -141,9 +135,10 @@ def on_arrive(sim, msg):
     elif msg.msg_type == 'inform':
         if msg.value == node.uid:
             # Inform has arrived back at the winner — stop here
-            if node.state == 'leader':
-                msg.deferred = 'discard'   # already declared via probe return
+            if node.state == 'leader' or node.informed:
+                msg.deferred = 'discard'   # already declared via probe or other inform
             else:
+                node.informed = True
                 msg.deferred = 'leader'
                 node.trigger_flash(C_NODE_LEADER, PAUSE_DUR)
                 sim.highlight = {'line': 'hs_leader', 'node': node, 'timer': PAUSE_DUR}
@@ -156,7 +151,7 @@ def on_arrive(sim, msg):
             msg.deferred = 'discard'
 
     else:  # echo
-        if node.informed:
+        if node.informed or node.state == 'leader':
             msg.deferred = 'discard'
             return
         v = msg.value
@@ -180,36 +175,10 @@ def on_arrive(sim, msg):
 
 def handle_deferred(sim, msg):
     """Execute HS-specific deferred actions after the arrival pause."""
-    if sim.phase == 'done' and msg.deferred != 'hs_relay_inform_msg':
-        return
+    node = msg.dst
 
-    if msg.deferred == 'hs_relay':
-        _send(sim, msg.value, msg.dst, msg.direction,
-              'probe', msg.hops_remaining - 1, msg.phase)
-        sim.stats['forwards'] += 1
-
-    elif msg.deferred == 'hs_echo':
-        echo_dir = 'ccw' if msg.direction == 'cw' else 'cw'
-        _send(sim, msg.value, msg.dst, echo_dir, 'echo', 0, msg.phase)
-        if msg.msg_type == 'probe' and \
-                not (msg.dst.hs_active and msg.value < msg.dst.uid):
-            sim.stats['forwards'] += 1
-        else:
-            sim.stats['discards'] += 1
-
-    elif msg.deferred == 'hs_relay_echo':
-        _send(sim, msg.value, msg.dst, msg.direction, 'echo', 0, msg.phase)
-        sim.stats['forwards'] += 1
-
-    elif msg.deferred in ('hs_relay_inform', 'hs_echo_inform'):
-        # Election is decided: send inform in both directions.
-        # Do not forward the probe or send an echo — they are no longer needed.
-        _send(sim, msg.value, msg.dst, 'cw',  'inform', 0, msg.phase)
-        _send(sim, msg.value, msg.dst, 'ccw', 'inform', 0, msg.phase)
-
-    elif msg.deferred == 'hs_relay_inform_msg':
+    if msg.deferred == 'hs_relay_inform_msg':
         # Re-route the existing message to the next node rather than spawning a new one.
-        node = msg.dst
         if msg.direction == 'cw':
             next_idx       = (node.idx + 1) % sim.n
             msg.link_speed = sim.link_speeds[node.idx]
@@ -222,9 +191,33 @@ def handle_deferred(sim, msg):
         msg.state = 'traveling'
         sim.stats['created']  += 1
         sim.stats['forwards'] += 1
+        return
+
+    if msg.deferred in ('hs_relay_inform', 'hs_echo_inform'):
+        # Election is decided: send inform in both directions.
+        # Do not forward the probe or send an echo — they are no longer needed.
+        _send(sim, msg.value, node, 'cw',  'inform', 0, msg.phase)
+        _send(sim, msg.value, node, 'ccw', 'inform', 0, msg.phase)
+        return
+
+    if node.informed or node.state == 'leader':
+        return
+
+    if msg.deferred == 'hs_relay':
+        _send(sim, msg.value, node, msg.direction,
+              'probe', msg.hops_remaining - 1, msg.phase)
+        sim.stats['forwards'] += 1
+
+    elif msg.deferred == 'hs_echo':
+        echo_dir = 'ccw' if msg.direction == 'cw' else 'cw'
+        _send(sim, msg.value, node, echo_dir, 'echo', 0, msg.phase)
+        sim.stats['forwards'] += 1
+
+    elif msg.deferred == 'hs_relay_echo':
+        _send(sim, msg.value, node, msg.direction, 'echo', 0, msg.phase)
+        sim.stats['forwards'] += 1
 
     elif msg.deferred == 'hs_advance':
-        node             = msg.dst
         node.hs_phase   += 1
         node.hs_echo_cw  = False
         node.hs_echo_ccw = False

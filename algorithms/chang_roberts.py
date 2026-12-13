@@ -20,8 +20,8 @@ PSEUDO_LINES = [
     ('leader',   2, "-> LEADER"),
     ('forward',  1, "elif m > own_id:"),
     ('forward',  2, "send(m)"),
-    # ('discard',  1, "else:"),
-    # ('discard',  2, "discard(m)"),
+    ('discard',  1, "else:"),
+    ('discard',  2, "discard(m)"),
 ]
 
 

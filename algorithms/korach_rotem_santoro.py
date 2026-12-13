@@ -143,7 +143,7 @@ def on_arrive(sim, msg):
         _on_q(sim, msg, node)
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.krs_status == 'elected' or node.state == 'leader':
         msg.deferred = 'discard'
         return
 

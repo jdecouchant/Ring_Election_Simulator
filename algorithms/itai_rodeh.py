@@ -82,12 +82,16 @@ def on_arrive(sim, msg):
     dup = getattr(msg, 'duplicate', False)
 
     if msg.msg_type == 'inform':
-        if node.informed:
+        if node.informed or node.state == 'leader':
             msg.deferred = 'discard'
             return
         node.informed = True
         node.trigger_flash(C_NODE_INFORMED, PAUSE_DUR)
         msg.deferred = 'ir_inform_relay'
+        return
+
+    if node.informed or node.state == 'leader':
+        msg.deferred = 'discard'
         return
 
     # Passive: relay unconditionally
@@ -124,6 +128,7 @@ def on_arrive(sim, msg):
         node.ir_round += 1
         node.uid       = sim.ir_rng.randint(0, sim.ir_id_range)
         node.dominated = False
+        msg.ir_out     = (node.uid, node.ir_round)   # snapshot before pause
         msg.deferred   = 'ir_next_round'
         node.trigger_flash(C_FLASH_DISC, PAUSE_DUR)
         sim.highlight = {'line': 'ir_resend', 'node': node, 'timer': PAUSE_DUR}
@@ -144,6 +149,17 @@ def handle_deferred(sim, msg):
     node = msg.dst
     dup  = getattr(msg, 'duplicate', False)
 
+    if msg.deferred == 'ir_inform_relay':
+        dst = sim.nodes[(node.idx + 1) % sim.n]
+        m = Message(msg.value, node, dst, sim.link_speeds[node.idx], msg_type='inform')
+        sim.messages.append(m)
+        sim.stats['created']  += 1
+        sim.stats['forwards'] += 1
+        return
+
+    if node.informed or node.state == 'leader':
+        return
+
     if msg.deferred == 'ir_relay':
         _send(sim, msg.value, node, msg.phase, msg.hops_remaining + 1, dup)
         sim.stats['forwards'] += 1
@@ -157,13 +173,7 @@ def handle_deferred(sim, msg):
         sim.stats['forwards'] += 1
 
     elif msg.deferred == 'ir_next_round':
-        _send(sim, node.uid, node, node.ir_round, 1, False)
+        out_uid, out_rnd = msg.ir_out
+        _send(sim, out_uid, node, out_rnd, 1, False)
         sim.stats['forwards'] += 1
         sim.highlight = {'line': 'ir_resend', 'node': node, 'timer': PAUSE_DUR}
-
-    elif msg.deferred == 'ir_inform_relay':
-        dst = sim.nodes[(node.idx + 1) % sim.n]
-        m = Message(msg.value, node, dst, sim.link_speeds[node.idx], msg_type='inform')
-        sim.messages.append(m)
-        sim.stats['created']  += 1
-        sim.stats['forwards'] += 1

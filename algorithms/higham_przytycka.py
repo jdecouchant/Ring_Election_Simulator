@@ -86,7 +86,7 @@ def on_arrive(sim, msg):
         msg.deferred = 'hp_inform_relay'
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
@@ -106,6 +106,7 @@ def on_arrive(sim, msg):
             r += 1          # same round → promote
         node.hp_fwd_id  = v
         node.hp_fwd_rnd = r
+        msg.hp_out      = (v, r)   # snapshot: another arrival may mutate fwd during pause
         node.trigger_flash(C_FLASH_FWD, PAUSE_DUR)
         sim.highlight = {'line': 'hp_fwd', 'node': node, 'timer': PAUSE_DUR}
         msg.deferred  = 'hp_relay'
@@ -119,17 +120,22 @@ def on_arrive(sim, msg):
 
 def handle_deferred(sim, msg):
     node = msg.dst
-    if msg.deferred == 'hp_relay':
-        nxt = sim.nodes[(node.idx + 1) % sim.n]
-        sim.messages.append(Message(node.hp_fwd_id, node, nxt,
-                                    sim.link_speeds[node.idx],
-                                    msg_type='vote', phase=node.hp_fwd_rnd))
-        sim.stats['created']  += 1
-        sim.stats['forwards'] += 1
-
-    elif msg.deferred == 'hp_inform_relay':
+    if msg.deferred == 'hp_inform_relay':
         nxt = sim.nodes[(node.idx + 1) % sim.n]
         sim.messages.append(Message(msg.value, node, nxt,
                                     sim.link_speeds[node.idx], msg_type='inform'))
+        sim.stats['created']  += 1
+        sim.stats['forwards'] += 1
+        return
+
+    if node.informed or node.state == 'leader':
+        return
+
+    if msg.deferred == 'hp_relay':
+        out_id, out_rnd = msg.hp_out
+        nxt = sim.nodes[(node.idx + 1) % sim.n]
+        sim.messages.append(Message(out_id, node, nxt,
+                                    sim.link_speeds[node.idx],
+                                    msg_type='vote', phase=out_rnd))
         sim.stats['created']  += 1
         sim.stats['forwards'] += 1

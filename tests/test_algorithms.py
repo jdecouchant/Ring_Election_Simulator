@@ -664,3 +664,199 @@ def test_seed_reproduces_randomised_runs():
                 sim.update(0.1)
             counts.append((sim.stats['created'], sim.leader.idx))
         assert counts[0] == counts[1], algorithm
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# True asynchronous per-message delays (FIFO per directed link) & regressions
+# ─────────────────────────────────────────────────────────────────────────────
+
+import heapq                                                         # noqa: E402
+import re                                                            # noqa: E402
+from constants import (                                              # noqa: E402
+    PAUSE_DUR, TRAVEL_SPEED, UNIDIRECTIONAL_ALGOS, BIDIRECTIONAL_ALGOS,
+)
+from renderer import _LINE_COLS                                      # noqa: E402
+
+
+def _run_per_message_async(algo_name, n, seed, pause=False, max_events=200_000):
+    """Discrete-event simulation with independent random per-message delays
+    (FIFO per directed link) and optional arrival pauses."""
+    algo = MODULES[algo_name]
+    rng = random.Random(seed * 1009 + n * 31)
+    uids = list(range(1, n + 1))
+    rng.shuffle(uids)
+    sim = MockSim(uids, seed=seed, ir_id_range=max(2, n))
+    sim.speed = 1.0
+
+    pq = []
+    seq = 0
+    last_arr = {}
+    t_now = 0.0
+
+    def enqueue_new(start_idx):
+        nonlocal seq
+        for m in sim.messages[start_idx:]:
+            key = (m.src.idx, m.dst.idx)
+            delay = rng.uniform(0.01, 10.0)
+            arr_t = max(t_now + delay, last_arr.get(key, 0.0) + 1e-6)
+            last_arr[key] = arr_t
+            seq += 1
+            heapq.heappush(pq, (arr_t, seq, 'arrive', m))
+
+    algo.init_messages(sim)
+    enqueue_new(0)
+
+    events = 0
+    while pq and events < max_events:
+        t_now, _, kind, msg = heapq.heappop(pq)
+        events += 1
+        if kind == 'arrive':
+            msg.state = 'arriving'
+            start = len(sim.messages)
+            algo.on_arrive(sim, msg)
+            enqueue_new(start)
+            seq += 1
+            heapq.heappush(pq, (t_now + (0.4 if pause else 0.0), seq, 'exec', msg))
+        else:
+            start = len(sim.messages)
+            _execute_deferred(sim, algo, msg)
+            if msg.state == 'traveling':
+                key = (msg.src.idx, msg.dst.idx)
+                delay = rng.uniform(0.01, 10.0)
+                arr_t = max(t_now + delay, last_arr.get(key, 0.0) + 1e-6)
+                last_arr[key] = arr_t
+                seq += 1
+                heapq.heappush(pq, (arr_t, seq, 'arrive', msg))
+            enqueue_new(start)
+
+    return sim, uids, bool(pq)
+
+
+@pytest.mark.parametrize("algorithm", sorted(MODULES))
+def test_true_async_per_message_delays(algorithm):
+    """Every algorithm must terminate, elect the right leader, and inform all
+    nodes under independent per-message random delays (FIFO per directed link)."""
+    failures = []
+    for pause in (False, True):
+        for n in (3, 5, 8, 13):
+            for seed in range(8):
+                sim, uids, timed_out = _run_per_message_async(
+                    algorithm, n, seed, pause=pause)
+                leaders = [nd for nd in sim.nodes if nd.state == 'leader']
+                problem = None
+                if timed_out:
+                    problem = 'did not terminate'
+                elif len(leaders) != 1:
+                    problem = f'{len(leaders)} leaders'
+                elif algorithm in MAX_ELECTING and leaders[0].uid != max(uids):
+                    problem = f'leader uid={leaders[0].uid}, max={max(uids)}'
+                elif not all(nd.informed or nd.state == 'leader' for nd in sim.nodes):
+                    problem = 'not every node informed'
+                if problem:
+                    failures.append(f'pause={pause} n={n} seed={seed}: {problem}')
+    assert not failures, '\n'.join(failures[:10])
+
+
+def test_no_global_phase_done_oracle():
+    """Algorithm modules must terminate via local node state, not sim.phase == 'done'."""
+    for name, mod in MODULES.items():
+        src = open(mod.__file__).read()
+        assert "phase == 'done'" not in src and 'phase == "done"' not in src, (
+            f"{name} inspects global sim.phase == 'done'"
+        )
+
+
+def test_hp_arrival_pause_snapshot():
+    """HP must snapshot (id, round) on arrival so overlapping arrivals don't clobber it."""
+    sim = MockSim([1, 2, 3, 4])
+    n0, n1 = sim.nodes[0], sim.nodes[1]
+    n1.hp_fwd_id, n1.hp_fwd_rnd = 2, 1
+    m1 = Message(1, n0, n1, 1.0, msg_type='vote', phase=1)
+    m2 = Message(4, n0, n1, 1.0, msg_type='vote', phase=1)
+    hp.on_arrive(sim, m1)
+    hp.on_arrive(sim, m2)
+    hp.handle_deferred(sim, m1)
+    hp.handle_deferred(sim, m2)
+    assert [(m.value, m.phase) for m in sim.messages] == [(1, 2), (4, 1)]
+
+
+def test_peterson_arrival_pause_snapshot():
+    """Peterson must snapshot outgoing tid values before the arrival pause."""
+    sim = MockSim([10, 5, 8, 3])
+    for nd in sim.nodes:
+        nd.pet_active = True
+        nd.pet_tid = nd.uid
+        nd.pet_ntid = -1
+    n0, n1 = sim.nodes[0], sim.nodes[1]
+    m1 = Message(8, n0, n1, 1.0, msg_type='msg1')
+    m2 = Message(6, n0, n1, 1.0, msg_type='msg2')
+    m3 = Message(9, n0, n1, 1.0, msg_type='msg1')
+    m4 = Message(7, n0, n1, 1.0, msg_type='msg2')
+    peterson.on_arrive(sim, m1)
+    peterson.handle_deferred(sim, m1)
+    sim.messages.clear()
+    peterson.on_arrive(sim, m2)
+    peterson.on_arrive(sim, m3)
+    peterson.on_arrive(sim, m4)
+    peterson.handle_deferred(sim, m2)
+    peterson.handle_deferred(sim, m3)
+    peterson.handle_deferred(sim, m4)
+    assert [(m.msg_type, m.value) for m in sim.messages] == [
+        ('msg1', 8), ('msg2', 9), ('msg1', 9),
+    ]
+
+
+def test_pause_duration_scales_linearly_with_speed():
+    """Arrival pause duration should scale as 1/speed, not 1/speed^2."""
+    sim = Simulation(4, seed=0, algorithm='lcr', sync=True)
+    sim.speed = 5.0
+    msg = sim.messages[0]
+    sim._on_arrive(msg)
+    assert msg.timer == pytest.approx(PAUSE_DUR)
+    # After half the expected wall-clock duration (PAUSE_DUR / speed / 2), still arriving
+    sim.phase = 'running'
+    sim.update((PAUSE_DUR / sim.speed) * 0.5)
+    assert msg.state == 'arriving'
+    assert msg.timer == pytest.approx(PAUSE_DUR * 0.5)
+
+
+def test_override_uids_preserved_without_remapping():
+    """Explicitly supplied UIDs must not be remapped to 1..n or re-sorted by scenario."""
+    custom = [42, 7, 100, 15, 3]
+    sim = Simulation(5, seed=0, algorithm='lcr', scenario='worst', uids=custom)
+    assert [nd.uid for nd in sim.nodes] == custom
+
+
+def test_set_sync_updates_queued_messages():
+    """Toggling sync mode must update speeds on already-queued messages too."""
+    sim = Simulation(6, seed=0, algorithm='hs', sync=False)
+    assert any(m.link_speed != TRAVEL_SPEED for m in sim.messages)
+    sim.set_sync(True)
+    assert all(s == TRAVEL_SPEED for s in sim.link_speeds)
+    assert all(m.link_speed == TRAVEL_SPEED for m in sim.messages)
+    sim.set_sync(False)
+    assert any(m.link_speed != TRAVEL_SPEED for m in sim.messages)
+
+
+def test_pseudocode_highlight_keys_consistent():
+    """All pseudocode and code highlight keys must exist in _LINE_COLS and match."""
+    for name, mod in MODULES.items():
+        pseudo_keys = {k for k, _, _ in mod.PSEUDO_LINES if k is not None}
+        assert pseudo_keys <= set(_LINE_COLS), f"{name}: missing _LINE_COLS entries"
+        src = open(mod.__file__).read()
+        used_keys = set()
+        for m in re.finditer(r"'line'\s*:\s*([^\n,}]+)", src):
+            used_keys.update(re.findall(r"'([^']+)'", m.group(1)))
+        assert used_keys <= set(_LINE_COLS), f"{name}: code uses unknown _LINE_COLS key"
+        assert used_keys - {'init'} <= pseudo_keys, (
+            f"{name}: code highlights keys absent from PSEUDO_LINES: {used_keys - pseudo_keys}"
+        )
+        assert pseudo_keys - {'init'} <= used_keys, (
+            f"{name}: PSEUDO_LINES keys never highlighted: {pseudo_keys - used_keys - {'init'}}"
+        )
+
+
+def test_bidirectional_algo_partition():
+    """UNIDIRECTIONAL_ALGOS and BIDIRECTIONAL_ALGOS must cleanly partition MODULES."""
+    assert UNIDIRECTIONAL_ALGOS.isdisjoint(BIDIRECTIONAL_ALGOS)
+    assert (UNIDIRECTIONAL_ALGOS | BIDIRECTIONAL_ALGOS) == set(MODULES)

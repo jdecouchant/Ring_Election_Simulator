@@ -78,7 +78,7 @@ def on_arrive(sim, msg):
         msg.deferred = 'pet_inform_relay'
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
@@ -106,6 +106,7 @@ def on_arrive(sim, msg):
 
 def _handle_msg1(sim, msg, node):
     node.pet_ntid = msg.value
+    msg.pet_out   = max(node.pet_tid, msg.value)   # snapshot before pause
     node.trigger_flash(C_FLASH_FWD, PAUSE_DUR)
     sim.highlight = {'line': 'pet_near', 'node': node, 'timer': PAUSE_DUR}
     msg.deferred = 'pet_to_msg2'
@@ -117,6 +118,7 @@ def _handle_msg2(sim, msg, node):
     if ntid >= max(node.pet_tid, nntid):
         # Left active neighbour holds a local maximum — adopt it
         node.pet_tid = ntid
+        msg.pet_out  = ntid                        # snapshot before pause
         node.trigger_flash(C_FLASH_FWD, PAUSE_DUR)
         sim.highlight = {'line': 'pet_survive', 'node': node, 'timer': PAUSE_DUR}
         msg.deferred = 'pet_new_msg1'
@@ -140,15 +142,15 @@ def handle_deferred(sim, msg):
         sim.stats['forwards'] += 1
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         return
 
     if msg.deferred == 'pet_to_msg2':
-        _send(sim, max(node.pet_tid, msg.value), node, 'msg2')
+        _send(sim, msg.pet_out, node, 'msg2')
         sim.stats['forwards'] += 1
 
     elif msg.deferred == 'pet_new_msg1':
-        _send(sim, node.pet_tid, node, 'msg1')
+        _send(sim, msg.pet_out, node, 'msg1')
         sim.stats['forwards'] += 1
 
     elif msg.deferred == 'pet_relay_msg':

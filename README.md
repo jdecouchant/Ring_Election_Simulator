@@ -33,7 +33,7 @@ simulated runs with the bounds from the literature.
 | `dkr` | Dolev-Klawe-Rodeh (1982) | unidirectional |
 | `krs` | Korach-Rotem-Santoro (1984) | bidirectional |
 | `vlt` | van Leeuwen-Tan / Moran-Shalom-Zaks (1985) | bidirectional |
-| `bodlaender_van_leeuwen_p` | Bodlaender-van Leeuwen, variant P (1985) | bidirectional |
+| `bodlaender_van_leeuwen_p` | Bodlaender-van Leeuwen, variant P (1985; same protocol as `rks`) | bidirectional |
 | `bodlaender_van_leeuwen_d` | Bodlaender-van Leeuwen, variant D (1985) | bidirectional |
 | `hp` | Higham-Przytycka (1996) | unidirectional |
 

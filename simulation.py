@@ -122,42 +122,43 @@ class Simulation:
             uids = list(self._override_uids)
         else:
             uids = rng.sample(range(10, 9999), self.n)
-        if self.scenario == 'best':
-            if self.algorithm == 'franklin2':
-                uids = _worst_bidir(uids)        # bit-reversal = best case for CR bidir
-            elif self.algorithm in ('alternate', 'hp'):
-                uids = sorted(uids, reverse=True) # descending = best: alternate ≈2N, hp 2N (plus N inform)
-            else:
-                uids = sorted(uids)
-        elif self.scenario == 'worst':
-            if self.algorithm in ('hs', 'franklin', 'alternate', 'peterson', 'dkr', 'krs', 'hp'):
-                uids = _worst_bidir(uids)        # bit-reversal = worst case (hp, alternate: worst found empirically)
-            elif self.algorithm == 'vlt':
-                uids = _worst_vlt(uids)          # Fibonacci cascade = worst case for VLT
-            elif self.algorithm == 'bodlaender_van_leeuwen_d':
-                # Alternating high-low: maximises peaks (N/2) and probe travel distances.
-                # Even positions get the upper half of IDs (peaks), odd positions the lower
-                # half (valleys). Probes travel 2, 4, 6, …, N hops → Σ = N(N/2+1)/2 = O(N²).
-                su = sorted(uids)
-                hi = su[self.n // 2:]            # upper (ceil(N/2)) IDs → peaks
-                lo = su[:self.n // 2]            # lower (floor(N/2)) IDs → valleys
-                result = [None] * self.n
-                for i, h in enumerate(hi):
-                    result[2 * i] = h
-                for i, l in enumerate(lo):
-                    result[2 * i + 1] = l
-                uids = result
-            else:
-                uids = sorted(uids, reverse=True)
+            if self.scenario == 'best':
+                if self.algorithm == 'franklin2':
+                    uids = _worst_bidir(uids)        # bit-reversal = best case for CR bidir
+                elif self.algorithm in ('alternate', 'hp'):
+                    uids = sorted(uids, reverse=True) # descending = best: alternate ≈2N, hp 2N (plus N inform)
+                else:
+                    uids = sorted(uids)
+            elif self.scenario == 'worst':
+                if self.algorithm in ('hs', 'franklin', 'alternate', 'peterson', 'dkr', 'krs', 'hp'):
+                    uids = _worst_bidir(uids)        # bit-reversal = worst case (hp, alternate: worst found empirically)
+                elif self.algorithm == 'vlt':
+                    uids = _worst_vlt(uids)          # Fibonacci cascade = worst case for VLT
+                elif self.algorithm == 'bodlaender_van_leeuwen_d':
+                    # Alternating high-low: maximises peaks (N/2) and probe travel distances.
+                    # Even positions get the upper half of IDs (peaks), odd positions the lower
+                    # half (valleys). Probes travel 2, 4, 6, …, N hops → Σ = N(N/2+1)/2 = O(N²).
+                    su = sorted(uids)
+                    hi = su[self.n // 2:]            # upper (ceil(N/2)) IDs → peaks
+                    lo = su[:self.n // 2]            # lower (floor(N/2)) IDs → valleys
+                    result = [None] * self.n
+                    for i, h in enumerate(hi):
+                        result[2 * i] = h
+                    for i, l in enumerate(lo):
+                        result[2 * i + 1] = l
+                    uids = result
+                else:
+                    uids = sorted(uids, reverse=True)
 
-        # Remap UIDs to 1..n, preserving relative order
-        rank = {uid: i + 1 for i, uid in enumerate(sorted(set(uids)))}
-        uids = [rank[uid] for uid in uids]
+            # Remap generated UIDs to 1..n, preserving relative order
+            rank = {uid: i + 1 for i, uid in enumerate(sorted(set(uids)))}
+            uids = [rank[uid] for uid in uids]
 
+        self._async_link_speeds = [rng.uniform(0.4, 2.0) * TRAVEL_SPEED for _ in range(self.n)]
         if self.sync:
             self.link_speeds = [TRAVEL_SPEED] * self.n
         else:
-            self.link_speeds = [rng.uniform(0.4, 2.0) * TRAVEL_SPEED for _ in range(self.n)]
+            self.link_speeds = list(self._async_link_speeds)
 
         # These algorithms require every node to initiate
         if self.algorithm in ('hs', 'franklin', 'franklin2', 'dkr', 'itai_rodeh', 'peterson', 'alternate', 'hp', 'rks', 'krs', 'vlt', 'bodlaender_van_leeuwen_p', 'bodlaender_van_leeuwen_d'):
@@ -192,6 +193,16 @@ class Simulation:
             self.phase     = 'running'
             self.highlight = {'line': 'init', 'node': None, 'timer': PAUSE_DUR * 2}
 
+    def set_sync(self, sync):
+        """Switch between synchronous and asynchronous link speeds, updating
+        any messages already queued or in transit."""
+        self.sync = sync
+        self.link_speeds = ([TRAVEL_SPEED] * self.n if sync
+                            else list(self._async_link_speeds))
+        for msg in self.messages:
+            link_idx = msg.src.idx if msg.direction == 'cw' else msg.dst.idx
+            msg.link_speed = self.link_speeds[link_idx]
+
     def reset(self):
         self.stats   = dict(created=0, forwards=0, discards=0)
         self.elapsed = 0.0
@@ -209,7 +220,7 @@ class Simulation:
         node         = msg.dst
         node.pending = msg.value
         msg.state    = 'arriving'
-        msg.timer    = PAUSE_DUR / self.speed
+        msg.timer    = PAUSE_DUR
         MODULES[self.algorithm].on_arrive(self, msg)
 
     # ── Main update loop ───────────────────────────────────────────────────────
@@ -278,7 +289,7 @@ class Simulation:
         elif msg.deferred == 'discard':
             self.stats['discards'] += 1
             msg.state        = 'discarded'
-            msg.timer        = PAUSE_DUR * 1.2 / self.speed
+            msg.timer        = PAUSE_DUR * 1.2
             msg._discard_dur = msg.timer
             msg.opacity      = 255
 
@@ -287,7 +298,7 @@ class Simulation:
                 # A leader was already elected; discard this duplicate
                 self.stats['discards'] += 1
                 msg.state        = 'discarded'
-                msg.timer        = PAUSE_DUR * 1.2 / self.speed
+                msg.timer        = PAUSE_DUR * 1.2
                 msg._discard_dur = msg.timer
                 msg.opacity      = 255
                 return

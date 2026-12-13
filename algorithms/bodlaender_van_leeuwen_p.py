@@ -1,5 +1,10 @@
 """Bodlaender-van Leeuwen Algorithm P (1985) – Probabilistic bidirectional ring election.
 
+This is Bodlaender & van Leeuwen's re-presentation of the Korach-Rotem-Santoro
+(1981) probabilistic protocol (same message-passing rules as `rks`), for which
+they proved a tighter expected bound of ~0.707 n H_n + O(n) (~0.49 n log₂ n)
+messages before deriving their deterministic Algorithm D.
+
 Each node randomly chooses one direction (CW or CCW with prob ½) and sends
 its ID as a probe in that direction.  Each probe travels in its fixed direction
 and is processed at every node along the way:
@@ -15,9 +20,9 @@ comparison since IDs are unique).
 After election the winner sends (!) around the ring (clockwise) to inform
 all nodes.
 
-Reference: Bodlaender, H. L., & van Leeuwen, J. (1985). New upperbounds for
-decentralized extrema-finding in a ring of processors. Communications of
-the ACM 28(7), 778-781.  Algorithm P.
+Reference: H. L. Bodlaender & J. van Leeuwen, "New upperbounds for
+decentralized extrema-finding in a ring of processors", Proc. FCT 1985,
+LNCS 199, pp. 119-129.  Algorithm-P (presenting Korach, Rotem & Santoro, 1981).
 """
 
 import random
@@ -79,7 +84,7 @@ def on_arrive(sim, msg):
         msg.deferred  = 'lp_relay_inform'
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
@@ -123,7 +128,7 @@ def handle_deferred(sim, msg):
         msg.timer = 1.5
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         return
 
     if msg.deferred == 'lp_relay':

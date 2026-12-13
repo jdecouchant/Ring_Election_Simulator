@@ -9,7 +9,8 @@ from constants import (
     C_BG, C_PANEL, C_BORDER, C_EDGE, C_ARROW,
     C_NODE_DEF, C_NODE_LEADER,
     C_TEXT, C_TEXT_DIM, C_TEXT_GOLD, C_TEXT_GREEN, C_TEXT_RED,
-    ALGO_NAMES, ALGO_CYCLE, SCENARIO_NAMES, COMPLEXITY, ALGO_SUMMARIES,
+    ALGO_NAMES, ALGO_CYCLE, BIDIRECTIONAL_ALGOS,
+    SCENARIO_NAMES, COMPLEXITY, ALGO_SUMMARIES,
 )
 from utils import lerp, blend, draw_arrowhead, ring_sizes
 from models import TextInput
@@ -55,7 +56,6 @@ _LINE_COLS = {
     'pet_passive': C_TEXT_RED,
     'pet_relay':   C_TEXT_GREEN,
     'ir_relay':      C_TEXT_GREEN,
-    'ir_h_done':     C_TEXT_RED,
     'ir_pass':       C_TEXT_RED,
     'ir_discard':    C_TEXT_RED,
     'ir_collision':  C_TEXT_RED,
@@ -73,10 +73,6 @@ _LINE_COLS = {
     'hp_lead':     C_TEXT_GOLD,
     'hp_fwd':      C_TEXT_GREEN,
     'hp_disc':     C_TEXT_RED,
-    'lcr2_lead':   C_TEXT_GOLD,
-    'lcr2_fwd':    C_TEXT_GREEN,
-    'lcr2_cross':  C_TEXT_GOLD,
-    'lcr2_disc':   C_TEXT_RED,
     'alt_leader':  C_TEXT_GOLD,
     'alt_passive': C_TEXT_RED,
     'alt_cross':   C_TEXT_GOLD,
@@ -254,7 +250,7 @@ class Renderer:
 
             tx, ty = lerp(a.x, b.x, 0.65), lerp(a.y, b.y, 0.65)
             draw_arrowhead(self.screen, color, (int(tx), int(ty)), b.x - a.x, b.y - a.y)
-            if sim.algorithm in ('hs', 'franklin', 'alternate', 'rks', 'krs'):
+            if sim.algorithm in BIDIRECTIONAL_ALGOS:
                 tx2, ty2 = lerp(a.x, b.x, 0.35), lerp(a.y, b.y, 0.35)
                 draw_arrowhead(self.screen, color, (int(tx2), int(ty2)), a.x - b.x, a.y - b.y)
 
@@ -278,7 +274,7 @@ class Renderer:
                 pygame.draw.circle(self.screen, color, pos, r)
                 pygame.draw.circle(self.screen, blend(color, (255, 255, 255), 0.3), pos, r, 2)
                 if msg.value is not None:
-                    fnt = pygame.font.SysFont('monospace', max(11, r - 2), bold=True)
+                    fnt = self._node_font(max(11, r - 2))
                     lbl = fnt.render(str(msg.value), True, C_TEXT)
                     self.screen.blit(lbl, lbl.get_rect(center=pos))
 
@@ -739,7 +735,7 @@ class Renderer:
             ("N",       "sync / async network"),
             ("UP/DOWN", "speed"),
             ("+  /  -", "add/remove node"),
-            ("[  /  ]", "add/remove initiator"),
+            ("[  /  ]", "remove/add initiator"),
             ("Z  /  X", "zoom in / out"),
             ("Scroll",  "zoom in / out"),
             ("Seed",    "type + Enter to apply"),
@@ -942,8 +938,11 @@ class Renderer:
                 max_scroll = max(0, len(self.run_log) - self._hist_visible_count)
                 self.hist_scroll = min(max_scroll, self.hist_scroll + self._hist_visible_count)
         else:
-            # Ring drag — anywhere in the left panel not claimed above
-            if pos[0] < layout.W - layout.LOG_W:
+            # Ring drag — anywhere in the left panel not claimed above or by a HUD input box
+            hud_boxes = (self.seed_box, self.n_box, self.init_box,
+                         self.speed_box, self.range_box)
+            if (pos[0] < layout.W - layout.LOG_W
+                    and not any(b.rect.collidepoint(pos) for b in hud_boxes)):
                 self._ring_dragging      = True
                 self._ring_drag_start    = pos
                 self._ring_drag_start_cx = layout.RING_CX

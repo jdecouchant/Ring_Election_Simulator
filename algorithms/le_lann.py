@@ -20,6 +20,7 @@ PSEUDO_LINES = [
     ('forward', 2, "send(m)"),
     ('leader',  1, "elif m == own_id:"),
     ('leader',  2, "if max_id == own_id: LEADER"),
+    ('done',    2, "else: discard"),
 ]
 
 

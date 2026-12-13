@@ -26,7 +26,7 @@ import argparse
 import random
 
 import layout
-from constants import ALGO_NAMES, ALGO_CYCLE, SCENARIO_CYCLE, FPS, TRAVEL_SPEED
+from constants import ALGO_NAMES, ALGO_CYCLE, SCENARIO_CYCLE, FPS
 from simulation import Simulation
 from renderer import Renderer
 
@@ -66,7 +66,6 @@ def main():
     pygame.init()
     pygame.display.set_icon(_make_icon())
     screen = pygame.display.set_mode((layout.W, layout.H), pygame.RESIZABLE)
-    pygame.display.set_caption(f'Chang-Roberts  —  N={args.n}')
     clock = pygame.time.Clock()
 
     renderer    = Renderer(screen)
@@ -79,6 +78,7 @@ def main():
     seed_box.text  = '0'
     range_box.text = '1'
     sim = Simulation(args.n, seed=seed_box.seed)
+    pygame.display.set_caption(f'{ALGO_NAMES[sim.algorithm]}  —  N={sim.n}')
     n_box.text     = str(sim.n)
     init_box.text  = str(sim.num_initiators)
     speed_box.text = f'{sim.speed:.2g}'
@@ -172,8 +172,15 @@ def main():
                                 new_uid = None
                             if new_uid is not None:
                                 uids = [n.uid for n in sim.nodes]
-                                uids[node_idx] = new_uid
-                                sim = _new_sim(uids=uids)
+                                if new_uid in uids and uids[node_idx] != new_uid:
+                                    # Keep IDs unique by swapping with the node holding new_uid
+                                    other_idx = uids.index(new_uid)
+                                    uids[other_idx], uids[node_idx] = uids[node_idx], new_uid
+                                else:
+                                    uids[node_idx] = new_uid
+                                mask = [n.is_initiator for n in sim.nodes]
+                                sim = _new_sim(uids=uids, scenario='random',
+                                               initiator_mask=mask)
                         renderer._resize_popup_anchor = None
                     elif not node_id_box.focused:
                         # ESC was pressed
@@ -258,6 +265,7 @@ def main():
                         sim.paused = not sim.paused
 
                 elif event.key == pygame.K_r:
+                    seed_box.text = str(random.randint(0, 999999))
                     sim = _new_sim()
 
                 elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):
@@ -273,13 +281,7 @@ def main():
                                    initiator_mask=mask)
 
                 elif event.key == pygame.K_n:
-                    sim.sync = not sim.sync
-                    rng = random.Random(sim.seed)
-                    if sim.sync:
-                        sim.link_speeds = [TRAVEL_SPEED] * sim.n
-                    else:
-                        sim.link_speeds = [rng.uniform(0.4, 2.0) * TRAVEL_SPEED
-                                           for _ in range(sim.n)]
+                    sim.set_sync(not sim.sync)
 
                 elif event.key == pygame.K_UP:
                     sim.speed = min(50.0, round(sim.speed + 1.0, 2))

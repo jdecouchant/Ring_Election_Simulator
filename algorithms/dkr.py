@@ -93,7 +93,7 @@ def on_arrive(sim, msg):
         msg.deferred = 'dkr_inform_relay'
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         msg.deferred = 'discard'
         return
 
@@ -196,7 +196,7 @@ def handle_deferred(sim, msg):
         sim.stats['forwards'] += 1
         return
 
-    if sim.phase == 'done':
+    if node.informed or node.state == 'leader':
         return
 
     if msg.deferred == 'dkr_send_msg2':

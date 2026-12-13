@@ -44,6 +44,8 @@ ALGO_NAMES     = {'lcr': 'Chang-Roberts (1979)',
                   'bodlaender_van_leeuwen_p': 'Bodlaender-van Leeuwen - P (1985)',
                   'bodlaender_van_leeuwen_d': 'Bodlaender-van Leeuwen - D (1985)'}
 ALGO_CYCLE     = ['le_lann', 'lcr', 'franklin2', 'alternate', 'hs', 'franklin', 'peterson', 'dkr', 'itai_rodeh', 'rks', 'krs', 'hp', 'vlt', 'bodlaender_van_leeuwen_p', 'bodlaender_van_leeuwen_d']
+UNIDIRECTIONAL_ALGOS = frozenset({'le_lann', 'lcr', 'peterson', 'dkr', 'itai_rodeh', 'hp'})
+BIDIRECTIONAL_ALGOS  = frozenset({'franklin2', 'alternate', 'hs', 'franklin', 'rks', 'krs', 'vlt', 'bodlaender_van_leeuwen_p', 'bodlaender_van_leeuwen_d'})
 SCENARIO_NAMES = {'random': 'Random', 'best': 'Best Case', 'worst': 'Worst Case'}
 SCENARIO_CYCLE = ['random', 'best', 'worst']
 ALGO_SUMMARIES = {
@@ -79,7 +81,7 @@ ALGO_SUMMARIES = {
                    "with random directions: each node sends its ID in a randomly "
                    "chosen direction, and nodes relay only IDs larger than any they "
                    "have seen. The node whose ID returns to it is the leader. "
-                   "O(n) best, O(n\u00b2) worst."),
+                   "O(n) best, ~0.707 n ln n expected (Bodlaender & van Leeuwen 1985), O(n\u00b2) worst."),
     'krs':        ("Korach, Rotem & Santoro (1984). Bidirectional election in stages "
                    "of Election (E) and Acknowledgment (A) messages. Candidates send E "
                    "both ways and vote for the largest of the three IDs they see; a "
@@ -99,12 +101,13 @@ ALGO_SUMMARIES = {
                    "stop at larger IDs, or trigger new active phases when they collide "
                    "with smaller ones. "
                    "Uses at most 1.44 N log N + O(N) messages in the worst case."),
-    'bodlaender_van_leeuwen_p':  ("Bodlaender-van Leeuwen P (1985). Probabilistic bidirectional election. Each node "
+    'bodlaender_van_leeuwen_p':  ("Bodlaender-van Leeuwen P (1985). Re-presentation of Rotem-Korach-Santoro (1981) "
+                   "with a tighter expected-case analysis (same protocol as rks). Each node "
                    "randomly chooses one direction (CW or CCW with prob \u00bd) and sends "
                    "its ID as a probe. A probe is relayed as long as it exceeds the "
                    "local MAX; the originator declares itself leader when its probe "
                    "completes the full circuit. "
-                   "Exact average 0.707 n ln n + O(n); worst case O(n^2)."),
+                   "Expected ~0.707 n ln n + O(n); worst case O(n\u00b2)."),
     'bodlaender_van_leeuwen_d':  ("Bodlaender-van Leeuwen D (1985). Deterministic bidirectional election. "
                    "Stage 1* (2n messages): each node broadcasts its ID to both "
                    "neighbours; local maxima (peaks) each send a probe toward their "
